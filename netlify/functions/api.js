@@ -229,7 +229,15 @@ function serializeUser(user, store, viewerId = store.meId) {
   const userPosts = store.posts.filter(p => p.authorId === user.id);
   const follows = store.follows?.[viewerId] || [];
   return {
-    ...user,
+    id: user.id,
+    name: user.name,
+    handle: user.handle,
+    headline: user.headline,
+    bio: user.bio,
+    avatarUrl: user.avatarUrl,
+    bannerUrl: user.bannerUrl,
+    verified: user.verified,
+    createdAt: user.createdAt,
     viewer: { following: !!(viewerId && viewerId !== user.id && follows.includes(user.id)) },
     counts: buildCounts(user.id, store),
     posts: userPosts.length,
@@ -299,7 +307,7 @@ function handleMockApi(event) {
 
   if (method === 'GET' && apiPath === '/me') {
     if (!me) return jsonResponse(401, { error: { message: 'Not signed in.', code: 'unauthorized' } });
-    return jsonResponse(200, { user: serializeUser(me, store, store.meId) });
+    return jsonResponse(200, serializeUser(me, store, store.meId));
   }
 
   if (method === 'POST' && apiPath === '/auth/login') {
@@ -356,14 +364,14 @@ function handleMockApi(event) {
     return jsonResponse(200, { items, nextCursor: null });
   }
 
-  if (method === 'GET' && /^\/users\/.test(apiPath) && !apiPath.includes('/posts') && !apiPath.includes('/follow')) {
+  if (method === 'GET' && apiPath.startsWith('/users/') && !apiPath.includes('/posts') && !apiPath.includes('/follow')) {
     const handle = safeHandle(apiPath.replace(/^\/users\//, ''));
     const user = store.users.find(u => safeHandle(u.handle) === handle);
     if (!user) return jsonResponse(404, { error: { message: 'User not found.', code: 'not_found' } });
     return jsonResponse(200, serializeUser(user, store, store.meId));
   }
 
-  if (method === 'GET' && /^\/users\/.test(apiPath) && apiPath.includes('/posts')) {
+  if (method === 'GET' && apiPath.startsWith('/users/') && apiPath.includes('/posts')) {
     const handle = safeHandle(apiPath.split('/')[1] || '');
     const user = store.users.find(u => safeHandle(u.handle) === handle);
     if (!user) return jsonResponse(404, { error: { message: 'User not found.', code: 'not_found' } });
@@ -391,7 +399,7 @@ function handleMockApi(event) {
     return jsonResponse(200, serializePost(post, store, me.id));
   }
 
-  if (method === 'PUT' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/like')) {
+  if (method === 'PUT' && apiPath.startsWith('/posts/') && apiPath.endsWith('/like')) {
     const id = apiPath.split('/')[1];
     const post = store.posts.find(p => p.id === id);
     if (!post) return jsonResponse(404, { error: { message: 'Post not found.', code: 'not_found' } });
@@ -401,7 +409,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { viewer: post.viewer, counts: post.counts });
   }
 
-  if (method === 'DELETE' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/like')) {
+  if (method === 'DELETE' && apiPath.startsWith('/posts/') && apiPath.endsWith('/like')) {
     const id = apiPath.split('/')[1];
     const post = store.posts.find(p => p.id === id);
     if (!post) return jsonResponse(404, { error: { message: 'Post not found.', code: 'not_found' } });
@@ -411,7 +419,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { viewer: post.viewer, counts: post.counts });
   }
 
-  if (method === 'PUT' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/save')) {
+  if (method === 'PUT' && apiPath.startsWith('/posts/') && apiPath.endsWith('/save')) {
     const id = apiPath.split('/')[1];
     const post = store.posts.find(p => p.id === id);
     if (!post) return jsonResponse(404, { error: { message: 'Post not found.', code: 'not_found' } });
@@ -421,7 +429,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { viewer: post.viewer, counts: post.counts });
   }
 
-  if (method === 'DELETE' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/save')) {
+  if (method === 'DELETE' && apiPath.startsWith('/posts/') && apiPath.endsWith('/save')) {
     const id = apiPath.split('/')[1];
     const post = store.posts.find(p => p.id === id);
     if (!post) return jsonResponse(404, { error: { message: 'Post not found.', code: 'not_found' } });
@@ -431,7 +439,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { viewer: post.viewer, counts: post.counts });
   }
 
-  if (method === 'POST' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/share')) {
+  if (method === 'POST' && apiPath.startsWith('/posts/') && apiPath.endsWith('/share')) {
     const id = apiPath.split('/')[1];
     const post = store.posts.find(p => p.id === id);
     if (!post) return jsonResponse(404, { error: { message: 'Post not found.', code: 'not_found' } });
@@ -440,13 +448,14 @@ function handleMockApi(event) {
     return jsonResponse(200, { counts: post.counts });
   }
 
-  if (method === 'GET' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/comments')) {
+  if (method === 'GET' && apiPath.startsWith('/posts/') && apiPath.endsWith('/comments')) {
     const id = apiPath.split('/')[1];
     const commentList = store.comments[id] || [];
-    return jsonResponse(200, { items: commentList, nextCursor: null });
+    const items = commentList.map(comment => ({ ...comment, author: serializeUser(comment.author, store) }));
+    return jsonResponse(200, { items, nextCursor: null });
   }
 
-  if (method === 'POST' && /^\/posts\/.test(apiPath) && apiPath.endsWith('/comments')) {
+  if (method === 'POST' && apiPath.startsWith('/posts/') && apiPath.endsWith('/comments')) {
     if (!me) return jsonResponse(401, { error: { message: 'Not signed in.', code: 'unauthorized' } });
     const id = apiPath.split('/')[1];
     const text = String(body.text || '').trim();
@@ -459,10 +468,10 @@ function handleMockApi(event) {
       post.counts = { ...(post.counts || {}), comments: (post.counts?.comments || 0) + 1 };
     }
     saveStore(store);
-    return jsonResponse(200, comment);
+    return jsonResponse(200, { ...comment, author: serializeUser(me, store) });
   }
 
-  if (method === 'PUT' && /^\/users\/.test(apiPath) && apiPath.endsWith('/follow')) {
+  if (method === 'PUT' && apiPath.startsWith('/users/') && apiPath.endsWith('/follow')) {
     const id = apiPath.split('/')[1];
     if (!me) return jsonResponse(401, { error: { message: 'Not signed in.', code: 'unauthorized' } });
     if (!store.follows[me.id]) store.follows[me.id] = [];
@@ -471,7 +480,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { viewer: { following: true }, counts: { followers: (store.users.find(u => u.id === id)?.counts || 0) } });
   }
 
-  if (method === 'DELETE' && /^\/users\/.test(apiPath) && apiPath.endsWith('/follow')) {
+  if (method === 'DELETE' && apiPath.startsWith('/users/') && apiPath.endsWith('/follow')) {
     const id = apiPath.split('/')[1];
     if (!me) return jsonResponse(401, { error: { message: 'Not signed in.', code: 'unauthorized' } });
     store.follows[me.id] = (store.follows[me.id] || []).filter(uidVal => uidVal !== id);
@@ -480,7 +489,8 @@ function handleMockApi(event) {
   }
 
   if (method === 'GET' && apiPath === '/notifications') {
-    return jsonResponse(200, { items: store.notifications || [], nextCursor: null });
+    const items = (store.notifications || []).map(note => ({ ...note, actor: serializeUser(note.actor, store) }));
+    return jsonResponse(200, { items, nextCursor: null });
   }
 
   if (method === 'GET' && apiPath === '/notifications/unread-count') {
@@ -494,7 +504,7 @@ function handleMockApi(event) {
     return jsonResponse(200, { ok: true });
   }
 
-  if (method === 'POST' && /^\/circls\/.test(apiPath) && apiPath.includes('/join')) {
+  if (method === 'POST' && apiPath.startsWith('/circls/') && apiPath.includes('/join')) {
     return jsonResponse(200, { ok: true, joined: true });
   }
 
